@@ -1,0 +1,20 @@
+; UART receiver, 8N1. Pushes one byte per word, in bits 31:24. IRQ 0 = bad stop bit.
+.program uart_rx
+.param pin   = 0
+.param clock = 60000000
+.param baud  = 115200
+.param bit   = clock // baud
+
+.config isr_right  1
+.config isr_thresh 8
+.config in_base    pin
+.config jmp_pin    pin
+
+start:  wait low pin 0      [bit*3//2-3]    ; to the middle of the first data bit
+next:   in pins 1           [bit-2]
+        jmp !isrf next
+        jmp pin good                        ; the stop bit must be high
+        irq set 0
+good:   push 8
+        wait high pin 0
+        jmp start

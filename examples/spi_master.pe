@@ -1,0 +1,29 @@
+; SPI master, all four modes, full duplex, most significant bit first.
+; Pins: base = SCK, +1 = MOSI, +2 = CS#, +3 = MISO. SCK = clock / (2*half + 2).
+; Host sends each byte in bits 31:24 and gets the received byte in bits 7:0.
+.program spi_master
+.param base = 0
+.param cpol = 0
+.param cpha = 0
+.param half = 6                     ; at least 2
+
+.def first  = cpol ^ cpha           ; clock level in the first half of a bit
+.def second = 1 - first
+
+.config side_en  1                  ; SCK is the side pin
+.config side_pin base
+.config out_base base + 1
+.config set_base base + 2
+.config in_base  (base + 3) % 8
+.config init_oe  7 << base
+.config init_out (4 | cpol) << base
+.config pin_mask 7 << base
+
+start:  set pins 1      side cpol           ; CS# high
+        pull 8          side cpol
+        set pins 0      side cpol   [half]  ; CS# low
+bit:    out pins 1      side first  [half]
+        in pins 1       side second [half-1]
+        jmp !osre bit   side second
+        push 8          side cpol
+        jmp start       side cpol

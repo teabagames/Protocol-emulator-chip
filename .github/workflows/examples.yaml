@@ -1,0 +1,21 @@
+name: examples
+on: [push, workflow_dispatch]
+jobs:
+  examples:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y iverilog
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install -r test/requirements.txt
+      - name: Assembler
+        run: python tools/test_peasm.py
+      - name: Unit tests
+        run: make -C test/unit
+      - name: Chip tests with assembled programs
+        run: |
+          cd test
+          make COCOTB_TEST_MODULES=test_examples
+          python -m cocotb_tools.check_results results.xml

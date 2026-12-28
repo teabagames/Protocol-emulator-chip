@@ -1,0 +1,34 @@
+; USB low-speed packet receiver. Needs a 60 MHz clock. Pin: D+ only.
+; Host sends: total packet bytes - 1 (SYNC, PID, data and CRC16 all count).
+; Pushes each byte in bits 31:24, then the CRC register: 0xB001 means a good DATA packet.
+; Stop and restart the core after each packet, so it does not decode the end of packet as data.
+.program usb_ls_rx
+.param pin = 0
+
+.config isr_right    1
+.config isr_thresh   8
+.config in_base      pin
+.config nrzi         1
+.config stuff_len    6
+.config crc_in       1
+.config crc_poly     0xA001
+.config wait_timeout 38             ; no edge for a whole bit: take the next sample
+.config abort_addr   sample
+
+start:  pull
+        mov y osr
+        set x 1
+        set line restart
+        wait edge pin 0     [17]    ; first edge, then half a bit
+sample: in pins 1
+        jmp !isrf sync
+        push 8
+        jmp y-- first
+        mov isr crc
+        push 8
+        jmp start
+sync:   wait edge pin 0 timeout [16]    ; line up again on every edge
+        jmp sample
+first:  jmp x-- sync                ; runs out once, after SYNC and PID
+        set line crc_ones
+        jmp sync

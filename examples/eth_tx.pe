@@ -1,0 +1,44 @@
+; 10BASE-T transmitter. Needs a 60 MHz clock: 6 clocks per bit, 3 per half.
+; The chip adds the preamble, Manchester coding and the CRC32 at the end.
+; Host sends: number of data words - 1, then the frame in 32-bit words, first byte in bits 7:0.
+; Frames must be a multiple of 4 bytes, and the TX FIFO must not run dry during a frame.
+.program eth_tx
+.param pin = 0
+
+.config osr_right 1
+.config out_base  pin
+.config set_base  pin
+.config out_inv   1                 ; first half of a bit is its opposite
+.config crc_out   1
+.config crc_poly  0xEDB88320
+.config pin_mask  1 << pin
+
+start:  pull
+        mov y osr
+        set x 30
+        set pindirs 1
+pre:    set pins 0          [2]     ; preamble: "1 0", 31 times
+        set pins 1          [5]
+        set pins 0          [1]
+        jmp x-- pre
+        set pins 0          [2]     ; start delimiter ends in "1 1"
+        set pins 1          [2]
+        set pins 0          [2]
+        set pins 1
+        set line crc_ones
+word:   pull
+bit:    out pins 1                  ; first half
+        jmp !osre more      [1]
+        set line flip               ; second half of the last bit in a word
+        jmp y-- word
+        mov osr ~crc
+fcs:    out pins 1          [2]     ; 32 CRC bits
+        set line flip
+        jmp !osre fcs2
+        jmp end
+end:    set pins 1          [17]    ; end of frame: 3 bit times high
+        set pindirs 0
+        jmp start
+more:   set line flip       [1]     ; second half
+        jmp bit
+fcs2:   jmp fcs

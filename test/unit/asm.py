@@ -1,0 +1,15 @@
+def b(op,ss=0,d=0,f=0): return (op<<13)|(ss<<12)|(d<<9)|f
+C=dict(al=0,nx=1,xd=2,nisrf=3,yd=4,xney=5,pin=6,nosre=7)
+def JMP(c,a,ss=0,d=0): return b(0,ss,d,C[c]<<6|a)
+def WAIT(pol,src,i,ss=0,d=0,ab=0,to=0): # ab: abort pin can end it, to: timeout can end it
+    return b(1,ss,d,dict(low=0,high=1,fall=2,rise=3)[pol]<<7|dict(gpio=0,pin=1,irq=2)[src]<<5|to<<4|ab<<3|i)
+S=dict(pins=0,x=1,y=2,null=3,status=5,isr=6,osr=7)
+def IN(s,n,ss=0,d=0): return b(2,ss,d,S[s]<<6|n&31)
+D=dict(pins=0,x=1,y=2,null=3,pindirs=4,pc=5,isr=6)
+def OUT(s,n,ss=0,d=0): return b(3,ss,d,D[s]<<6|n&31)
+def PUSH(n=0,blk=1,ss=0,d=0): return b(4,ss,d,blk<<7|n&31)
+def PULL(n=0,blk=1,ss=0,d=0): return b(4,ss,d,1<<8|blk<<7|n&31)
+M=dict(pins=0,x=1,y=2,pc=5,isr=6,osr=7)
+def MOV(dst,s,op=0,ss=0,d=0): return b(5,ss,d,M[dst]<<6|S[s]<<3|op<<1)
+def IRQ(i,clr=0,w=0,ss=0,d=0): return b(6,ss,d,clr<<8|w<<7|i)
+def SET(dst,v,ss=0,d=0): return b(7,ss,d,dict(pins=0,x=1,y=2,pindirs=4)[dst]<<6|v)

@@ -1,0 +1,43 @@
+; CAN 2.0A data frame transmitter for a bus where this chip is the only sender (no arbitration).
+; The chip does bit stuffing and CRC15. IRQ 0 = nobody acknowledged the frame.
+; Host sends: data byte count, then (id << 7 | count) << 13, then each data byte << 24, then one dummy word.
+.program can_tx
+.param tx    = 0
+.param rx    = 1
+.param clock = 60000000
+.param rate  = 500000
+.param bit   = clock // rate
+
+.config out_base  tx
+.config set_base  tx
+.config jmp_pin   rx
+.config init_oe   1 << tx
+.config init_out  1 << tx
+.config pin_mask  1 << tx
+.config stuff_len 5
+.config stuff_any 1                 ; count 0s and 1s
+.config crc_out   1
+.config crc_poly  0x4CD1            ; 0x4599 with its 15 bits reversed
+
+start:  pull 8
+        mov y osr
+        set line restart | crc_zeros
+        pull 19                     ; start bit, id and length
+send:   out pins 1          [bit-5]
+        jmp !osre send2
+        jmp y-- fetch
+        pull 15                     ; dummy word: sets the length to 15 bits
+        mov osr ::crc
+check:  out pins 1          [bit-5]
+        jmp !osre check2
+        jmp ack             [2]
+ack:    set pins 1          [bit*3//2]  ; CRC delimiter, then the middle of the ACK slot
+        jmp pin noack
+done:   set pins 1          [bit*11]    ; end of frame and gap
+        jmp start
+send2:  jmp send            [2]
+fetch:  pull 8
+        jmp send
+check2: jmp check           [2]
+noack:  irq set 0
+        jmp done

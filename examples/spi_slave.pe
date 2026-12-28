@@ -1,0 +1,19 @@
+; SPI slave receiver, mode 0. Pins: base = SCK, +1 = MOSI, +2 = CS#.
+; Pushes one byte per word, in bits 7:0. If CS# goes high in the middle of a byte, that byte is dropped.
+.program spi_slave
+.param base = 0
+
+.config in_base    base + 1
+.config isr_thresh 8
+.config abort_pin  base + 2         ; watch CS# while waiting for SCK
+.config abort_cond high
+.config abort_addr start
+
+start:  mov isr null                        ; forget a partial byte
+        wait low gpio base + 2              ; selected
+bit:    wait low gpio base abort
+        wait high gpio base abort
+        in pins 1
+        jmp !isrf bit
+        push 8
+        jmp bit

@@ -1,0 +1,45 @@
+; USB low-speed DATA packet transmitter. Needs a 60 MHz clock: 40 clocks per bit.
+; Pins: base = D+, +1 = D-. The chip does NRZI, bit stuffing, CRC16 and the end of packet.
+; Host sends: data bytes - 1, then 0x80 | PID << 8, then one data byte per word. At least one data byte.
+.program usb_ls_tx
+.param base = 0
+
+.config osr_right 1
+.config out_base  base
+.config set_base  base
+.config set_count 2
+.config init_out  2 << base         ; idle: D- high
+.config nrzi      1
+.config diff      1
+.config stuff_len 6
+.config crc_out   1
+.config crc_poly  0xA001
+.config pin_mask  3 << base
+
+start:  pull
+        mov y osr
+        set line restart
+        pull 16
+        set pindirs 3
+sync:   out pins 1          [35]    ; SYNC and PID
+        jmp !osre sync2
+        set line crc_ones           ; the CRC covers only the data
+        pull 8              [1]
+data:   out pins 1          [35]
+        jmp !osre data2
+        jmp y-- fetch
+        mov osr ~crc
+        set x 1
+tail:   out pins 1          [35]    ; CRC16 as two groups of 8 bits
+        jmp !osre tail2
+        mov osr osr                 ; restarts the bit counter
+        jmp x-- tail        [1]
+        set pins 0          [79]    ; end of packet: both lines low for 2 bits
+        set pins 2          [39]
+        set pindirs 0
+        jmp start
+sync2:  jmp sync            [2]
+data2:  jmp data            [2]
+tail2:  jmp tail            [2]
+fetch:  pull 8
+        jmp data

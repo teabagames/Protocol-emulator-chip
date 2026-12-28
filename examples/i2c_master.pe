@@ -1,0 +1,39 @@
+; I2C master with clock stretching and repeated start. Pins: base = SDA, +1 = SCL, both open drain.
+; Each host word starts with the address of the routine to run:
+;   start   << 27                             START
+;   again   << 27                             repeated START
+;   stop    << 27                             STOP
+;   byte    << 27 | (value << 1 | ack) << 18  send 9 bits (1 = let go of SDA)
+; To read, send value 0xFF; ack = 0 acknowledges. Every byte pushes the 9 bits seen on SDA, ack in bit 0.
+.program i2c_master
+.param base    = 0
+.param quarter = 70                 ; sets the bus speed, see docs/PROGRAMS.md
+
+.config side_en     1               ; SCL is the side pin
+.config side_pindir 1               ; side 1 = pull SCL low, side 0 = let go
+.config side_pin    base + 1
+.config out_base    base
+.config set_base    base
+.config in_base     base
+.config isr_thresh  9
+.config out_inv     1               ; data bit 0 = pull SDA low
+.config pin_mask    3 << base
+
+idle:    pull 14            side 0
+         out pc 5           side 0
+start:   set pindirs 1      side 0  [quarter]
+busy:    pull 14            side 1  [quarter]
+         out pc 5           side 1
+byte:    out pindirs 1      side 1  [quarter]
+         wait high pin 1    side 0  [quarter]   ; a slow device can hold SCL low
+         in pins 1          side 0
+         jmp !osre byte     side 1
+         push               side 1
+         jmp busy           side 1
+again:   set pindirs 0      side 1  [quarter]
+         set pindirs 0      side 0  [quarter]
+         jmp start          side 0
+stop:    set pindirs 1      side 1  [quarter]
+         set pindirs 1      side 0  [quarter]
+         set pindirs 0      side 0  [quarter]
+         jmp idle           side 0

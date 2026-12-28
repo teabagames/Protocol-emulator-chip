@@ -1,0 +1,20 @@
+; UART transmitter, 8N1. Host sends one byte per word, in bits 7:0.
+.program uart_tx
+.param pin   = 0
+.param clock = 60000000
+.param baud  = 115200
+.param bit   = clock // baud        ; clocks per bit
+
+.config osr_right 1                 ; least significant bit first
+.config out_base  pin
+.config set_base  pin
+.config init_oe   1 << pin          ; drive the line high while stopped
+.config init_out  1 << pin
+.config pin_mask  1 << pin
+
+start:  pull 8
+        set pins 0          [bit-1]     ; start bit
+next:   out pins 1          [bit-2]     ; data bit, with the jmp = one bit time
+        jmp !osre next
+        set pins 1          [bit-3]     ; stop bit, with jmp and pull = one bit time
+        jmp start
