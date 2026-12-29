@@ -34,7 +34,7 @@ flowchart LR
 |---|---|
 | `src/project.v` | Chip pins, reset and pin synchronizers, four cores, pin sharing |
 | `src/host_spi.v` | SPI slave that loads and controls the cores |
-| `src/storage.v` | Program memory, config registers, FIFOs, and `core`, which joins them to the CPU |
+| `src/storage.v` | Latch storage, program memory, config registers, FIFOs, and `core`, which joins them to the CPU |
 | `src/fullcpu.v` | Decoder, CPU and line unit |
 
 ## CPU
@@ -72,6 +72,14 @@ A normal two-instruction bit loop (`OUT`, `JMP !OSRE`) therefore gets stuffing a
 A `WAIT` can also end when a second pin meets a condition, or after a set number of clocks. Both jump to `abort_addr`.
 The SPI slave uses the first to notice chip select going high in the middle of a byte. The USB receiver uses the
 second to sample bits that have no edge.
+
+## Storage in latches
+Programs, config words and the TX FIFO are only written by the host, so they are stored in latches, which are much smaller than
+flip-flops. A latch follows its input while its enable is high, so the enable must have no glitches and the data must stay still
+until the enable is low again. Each row's enable comes straight from a flip-flop and lasts one clock, and the host's data register
+does not change for several clocks after a write. During reset every row is open and the data is 0, which clears everything.
+
+The RX FIFO uses flip-flops, because the CPU can push into it on consecutive clocks with changing data.
 
 ## Cores working together
 - **Pins.** Each core has a pin mask. A core drives a pin only if its mask and its output enable are both 1. The masked

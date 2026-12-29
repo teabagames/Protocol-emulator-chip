@@ -22,11 +22,11 @@ async def start(d):
     d.rst_n.value=1; await FallingEdge(d.clk)
 async def wr(d,which,a,v):
     d.host_addr.value=a; d.host_wdata.value=v; getattr(d,which).value=1
-    await FallingEdge(d.clk); getattr(d,which).value=0
+    await FallingEdge(d.clk); getattr(d,which).value=0; await FallingEdge(d.clk)      # data stays still for the clock after we
 async def rd(d,which,a):
     d.host_addr.value=a; await ReadOnly(); v=int(getattr(d,which).value); await FallingEdge(d.clk); return v
 async def push(d,v):
-    d.tx_wdata.value=v; d.tx_push.value=1; await FallingEdge(d.clk); d.tx_push.value=0
+    d.tx_wdata.value=v; d.tx_push.value=1; await FallingEdge(d.clk); d.tx_push.value=0; await FallingEdge(d.clk)
 async def load(d,prog,cfg):
     for i,v in enumerate(prog): await wr(d,'prog_we',i,v)
     for i,v in enumerate(cfg): await wr(d,'cfg_we',i,v)
@@ -63,10 +63,10 @@ async def spi_loopback_through_storage(d):
     for _ in range(4): await push(d,todo.pop(0)<<24)            # preload before run
     assert int(d.tx_count.value)==4
     d.run.value=1; hist=[255,255]
-    for _ in range(2500):
+    for t in range(2500):
         o=int(d.pins_out.value); hist.append((o&7)|((o>>1&1)<<3)); d.pins_in.value=hist[-3]
         d.tx_push.value=0; d.rx_pop.value=0
-        if todo and int(d.tx_count.value)<4: d.tx_wdata.value=todo.pop(0)<<24; d.tx_push.value=1
+        if todo and t%4==0 and int(d.tx_count.value)<4: d.tx_wdata.value=todo.pop(0)<<24; d.tx_push.value=1
         if int(d.rx_count.value): got.append(int(d.rx_rdata.value)); d.rx_pop.value=1
         await FallingEdge(d.clk)
     assert got==data,got

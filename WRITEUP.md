@@ -69,11 +69,20 @@ every waiting core in the same clock.
 |---|---|
 | Process and size | IHP CMOS5L, 8x4 tiles |
 | Cores | TODO(GDS): 4 planned |
-| Cells after synthesis, four cores | 37,694 |
-| Cell area after synthesis, four cores | 0.607 mm² of about 1.21 mm² |
+| Cells after synthesis, four cores | 31,755 (estimate from a local copy of the flow) |
+| Cell area after synthesis, four cores | 0.488 mm² of 1.208 mm² (same estimate) |
 | Final utilization | TODO(GDS) |
 | Final worst setup / hold slack at 60 MHz | TODO(GDS) |
 | GDS, precheck, gate-level test | TODO(GDS): link to the green runs |
+
+### Making four cores fit
+The first official run failed in placement. The cells took 1.03 mm² of the 1.21 mm² available, and with room for pins the
+placer counted 92%. Two changes fixed the size without removing a feature:
+
+1. **Synthesis setting.** The flow's default strategy, `DELAY 4`, aims for speed and added tens of thousands of buffers. This design does
+   not need the speed. `AREA 0` brought the estimate down to 0.63 mm².
+2. **Latches instead of flip-flops** for the 3,584 bits that only the host writes. That brought it to 0.49 mm². The write timing that
+   makes this safe is described in `docs/ARCHITECTURE.md`.
 
 Before the official run I did a trial layout of a one-core version with OpenROAD. After global routing it met 60 MHz with 3.9 ns
 of setup slack. I stopped it before detailed routing finished, so this is an estimate and not a sign-off result.
@@ -108,6 +117,7 @@ checks that nothing is lost.
 | The host could clear flags but not set them | A program waiting for the host hung forever | Added a set input |
 | Flags survived a stop | The next program could start with an old flag | Clear them on stop |
 | Edge waits miss an edge during the previous instruction | Sweep of edge timing against the program | Kept, documented, and examples use level waits where it matters |
+| The first layout did not fit | Placement failed at 92% full | Area-first synthesis, latches for host-written storage |
 | Ethernet test failed after 8 words | The test host polled too slowly and the FIFO ran dry | Stream using the TX_FULL pin |
 
 ### What was not verified
@@ -126,7 +136,7 @@ I used Claude (Anthropic) heavily:
 
 - **My part:** choosing PIO as the base and putting a delay in every instruction, and the first version of the CPU
   (`fullcpu.v`). TODO: confirm this, say if AI helped with that version, and add anything else you did.
-- **Written by Claude, at my direction:** the review of that CPU and its fixes, the `WAIT` escapes, line unit, storage, host
+- **Written by Claude, at my direction:** the review of that CPU and its fixes, the `WAIT` escapes, line unit, storage (including the move to latches), host
   interface, top module, assembler, example programs, tests, documentation, and the first draft of this write-up.
 - **How I checked it:** TODO: describe what you read, ran or changed yourself.
 
