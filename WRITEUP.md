@@ -84,6 +84,18 @@ placer counted 92%. Two changes fixed the size without removing a feature:
 2. **Latches instead of flip-flops** for the 3,584 bits that only the host writes. That brought it to 0.49 mm². The write timing that
    makes this safe is described in `docs/ARCHITECTURE.md`.
 
+### Closing timing
+The second official run fitted and passed DRC, LVS, antenna and hold checks, but missed setup by 7.9 ns at the slow corner (1.08 V, 125 °C). At
+the typical corner it met 60 MHz with 1.3 ns to spare. The slowest path showed small gates driving long wires, with signal edges of up to
+4.7 ns. There were two causes:
+
+- **Wire load.** The process file gives about 0.09 fF per µm of wire. Extracting a small routed block gave about 0.155, so the flow planned
+  for wires 40% too light and its timing repair added no buffers.
+- **Slow edges.** The cell library allows edges of 2.5 ns, so weak gates on long wires counted as acceptable.
+
+The fix is in `src/config.json`: a heavier wire load for the slow corner only, a 0.75 ns edge limit, timing-driven placement and 2 ns of extra
+setup margin. The fast corner keeps the light value, because that is the safe side for hold.
+
 Before the official run I did a trial layout of a one-core version with OpenROAD. After global routing it met 60 MHz with 3.9 ns
 of setup slack. I stopped it before detailed routing finished, so this is an estimate and not a sign-off result.
 The trial also showed that layout added 44% to the cell area, mostly buffers that fix hold timing. That made area, not speed,
@@ -118,6 +130,7 @@ checks that nothing is lost.
 | Flags survived a stop | The next program could start with an old flag | Clear them on stop |
 | Edge waits miss an edge during the previous instruction | Sweep of edge timing against the program | Kept, documented, and examples use level waits where it matters |
 | The first layout did not fit | Placement failed at 92% full | Area-first synthesis, latches for host-written storage |
+| Setup missed by 7.9 ns at the slow corner | Timing report of the second layout | Realistic wire load and edge limit in the flow settings |
 | Ethernet test failed after 8 words | The test host polled too slowly and the FIFO ran dry | Stream using the TX_FULL pin |
 
 ### What was not verified
