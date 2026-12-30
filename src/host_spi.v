@@ -26,6 +26,7 @@ module host_spi (
     output reg  [3:0]   run,
     output wire [1:0]   sel,             // core being addressed
     output reg  [4:0]   addr,
+    output wire [4:0]   addr_next,       // what addr becomes at the next clock
     output reg  [31:0]  wdata,
     output wire         prog_we, cfg_we, tx_push, rx_pop, flush, irq_set, irq_clr,
     // from the addressed core
@@ -74,11 +75,16 @@ module host_spi (
     wire [5:0]  cnt_new = cnt + (quad ? 6'd4 : 6'd1);
     wire        last    = rise && (cnt_new == size);
 
+    assign addr_next = !rst_n                               ? 5'd0 :
+                       fire                                 ? addr + 5'd1 :
+                       (selected && last && phase == 2'd1)  ? shifted[4:0] : addr;
+    always @(posedge clk) addr <= addr_next;
+
     always @(posedge clk) begin
         fire <= 1'b0;
         load <= 1'b0;
         if (!rst_n) begin
-            phase <= 2'd0; cnt <= 6'd0; cmd <= 8'd0; addr <= 5'd0; wdata <= 32'd0; run <= 4'd0;
+            phase <= 2'd0; cnt <= 6'd0; cmd <= 8'd0; wdata <= 32'd0; run <= 4'd0;
         end else begin
             if (!selected) begin
                 phase <= 2'd0;
@@ -88,12 +94,11 @@ module host_spi (
                 cnt   <= last ? 6'd0 : cnt_new;
                 if (last) case (phase)
                     2'd0:    begin cmd  <= shifted[7:0]; phase <= 2'd1; end
-                    2'd1:    begin addr <= shifted[4:0]; phase <= 2'd2; load <= 1'b1; end
+                    2'd1:    begin phase <= 2'd2; load <= 1'b1; end
                     default: fire <= 1'b1;
                 endcase
             end
             if (fire) begin              // the word is used in this cycle
-                addr <= addr + 5'd1;
                 load <= 1'b1;
                 if (op == RUN) run <= wdata[3:0];
             end

@@ -16,15 +16,15 @@ def cfg_words(delays=(),**kw):
     return w
 async def start(d):
     cocotb.start_soon(Clock(d.clk,2,'ns').start())
-    for s in 'run prog_we cfg_we host_addr host_wdata fifo_flush tx_push tx_wdata rx_pop irq_clr irq_set'.split(): getattr(d,s).value=0
+    for s in 'run prog_we cfg_we host_addr host_addr_next host_wdata fifo_flush tx_push tx_wdata rx_pop irq_clr irq_set'.split(): getattr(d,s).value=0
     d.pins_in.value=255; d.rst_n.value=0
     for _ in range(3): await FallingEdge(d.clk)
     d.rst_n.value=1; await FallingEdge(d.clk)
 async def wr(d,which,a,v):
-    d.host_addr.value=a; d.host_wdata.value=v; getattr(d,which).value=1
+    d.host_addr.value=a; d.host_addr_next.value=a; d.host_wdata.value=v; getattr(d,which).value=1
     await FallingEdge(d.clk); getattr(d,which).value=0; await FallingEdge(d.clk)      # data stays still for the clock after we
 async def rd(d,which,a):
-    d.host_addr.value=a; await ReadOnly(); v=int(getattr(d,which).value); await FallingEdge(d.clk); return v
+    d.host_addr_next.value=a; await FallingEdge(d.clk); d.host_addr.value=a; await ReadOnly(); v=int(getattr(d,which).value); await FallingEdge(d.clk); return v
 async def push(d,v):
     d.tx_wdata.value=v; d.tx_push.value=1; await FallingEdge(d.clk); d.tx_push.value=0; await FallingEdge(d.clk)
 async def load(d,prog,cfg):
@@ -49,7 +49,7 @@ async def memory_readback_and_lock(d):
     d.run.value=1; await FallingEdge(d.clk)
     for i in range(32): await wr(d,'prog_we',i,0)
     for i in range(16): await wr(d,'cfg_we',i,0)
-    d.run.value=0; await FallingEdge(d.clk)
+    d.run.value=0; await FallingEdge(d.clk); await FallingEdge(d.clk)
     assert [await rd(d,'prog_rdata',i) for i in range(32)]==p
     assert [await rd(d,'cfg_rdata',i) for i in range(16)]==c
 

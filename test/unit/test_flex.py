@@ -13,7 +13,7 @@ class H:
     async def go(s):
         d=s.d
         cocotb.start_soon(Clock(d.clk,2,'ns').start())
-        d.rst_n.value=0;d.run.value=0;d.pins_in.value=255;d.tx_empty.value=1;d.tx_data.value=0;d.rx_full.value=0;d.irq_clr_ext.value=0;d.irq_set_ext.value=0;d.line_cfg.value=0;d.crc_poly.value=0;d.inst.value=0
+        d.rst_n.value=0;d.run.value=0;d.pins_in.value=255;d.tx_empty.value=1;d.tx_data.value=0;d.rx_full.value=0;d.irq_clr_ext.value=0;d.irq_set_ext.value=0;d.line_cfg.value=0;d.stop_pc.value=0;d.crc_poly.value=0;d.inst.value=0
         for i in range(3): await FallingEdge(d.clk)
         d.rst_n.value=1
         for i in range(3): await FallingEdge(d.clk)

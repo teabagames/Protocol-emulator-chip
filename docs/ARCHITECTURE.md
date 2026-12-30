@@ -48,6 +48,9 @@ One instruction takes one clock, plus its delay, plus any stall. State per core:
 
 There is no interrupt, stack or general arithmetic. `X--` and `Y--` in jumps are the only counters.
 
+The program memory has one read port, always addressed by `pc`. While a core is stopped, its `pc` follows the host's address, which
+is how the host reads a program back. A core starts and stops one clock after its run bit changes.
+
 ## Delay table
 Each instruction has a 3-bit delay field. It picks 0 or one of seven 16-bit values from the config words,
 so one instruction can wait up to 65,535 extra clocks. RP2040 PIO instead puts the delay in the instruction,

@@ -3,7 +3,8 @@
 module fullcpu (
     input  wire         clk,
     input  wire         rst_n,
-    input  wire         run,             // 0 = hold at pc 0 and load config, 1 = execute
+    input  wire         run,             // 0 = stopped, 1 = execute
+    input  wire [4:0]   stop_pc,         // pc while stopped; must be 0 in the clock before run goes high
 
     // program memory
     input  wire [15:0]  inst,            // instruction at address pc
@@ -88,7 +89,7 @@ assign imm5   = inst[4:0];
 
 // ________________________________CONTROL_UNIT________________________________
 ControlUnit cu (
-    .clk(clk), .rst_n(rst_n), .run(run),
+    .clk(clk), .rst_n(rst_n), .run(run), .stop_pc(stop_pc),
     .opcode(opcode), .ss(ss), .delay(delay),
     .blk(blk), .clr(clr), .stall(stall),
     .op(op), .dest(dest), .cond(cond), .src(src), .imm5(imm5),
@@ -119,6 +120,7 @@ module ControlUnit (
     input  wire         clk,
     input  wire         rst_n,
     input  wire         run,
+    input  wire [4:0]   stop_pc,
 
     // from the decoder
     input  wire [2:0]   opcode,
@@ -322,24 +324,22 @@ module ControlUnit (
     wire        rx_bit;                                      // decoded input bit (line unit)
     wire [31:0] in_val = (src == 3'b000 && n == 6'd1) ? {31'd0, rx_bit} : src_val;
 
+    // ---------------- shift amounts ----------------
+    // A shift by n (1..32) is a shift by imm5, or all zeros when imm5 = 0 (n = 32).
+    // 32 - n always fits in 5 bits and equals -imm5. This keeps every shift to one 5-bit shifter.
+    wire        all32    = (imm5 == 5'd0);
+    wire [4:0]  rest     = -imm5;                            // 32 - n
+    wire [31:0] mask     = 32'hFFFF_FFFF >> rest;            // the bottom n bits
+
     // ---------------- IN: shift n bits of src_val into the ISR ----------------
-    reg [63:0] in_tmp;
-    reg [31:0] isr_next;
-    always @(*) begin
-        if (isr_shift_right) begin               // LSB-first: new bits enter at the top
-            in_tmp   = {in_val, isr} >> n;
-            isr_next = in_tmp[31:0];
-        end else begin                           // MSB-first: new bits enter at the bottom
-            in_tmp   = {isr, in_val << (6'd32 - n)} << n;
-            isr_next = in_tmp[63:32];
-        end
-    end
+    // LSB-first: new bits enter at the top. MSB-first: new bits enter at the bottom.
+    wire [31:0] isr_next = isr_shift_right ? ((all32 ? 32'd0 : isr >> imm5) | (in_val << rest))
+                                           : ((all32 ? 32'd0 : isr << imm5) | (in_val & mask));
 
     // ---------------- OUT: shift n bits out of the OSR ----------------
-    wire [31:0] mask     = (n == 6'd32) ? 32'hFFFF_FFFF : ((32'd1 << n) - 32'd1);
-    wire [31:0] out_data = osr_shift_right ? (osr & mask)          // LSB-first: bottom n bits
-                                           : (osr >> (6'd32 - n)); // MSB-first: top n bits
-    wire [31:0] osr_next = osr_shift_right ? (osr >> n) : (osr << n);
+    wire [31:0] out_data = osr_shift_right ? (osr & mask)     // LSB-first: bottom n bits
+                                           : (osr >> rest);   // MSB-first: top n bits
+    wire [31:0] osr_next = all32 ? 32'd0 : osr_shift_right ? (osr >> imm5) : (osr << imm5);
 
     // ---------------- line unit data path ----------------
     wire one      = (n == 6'd1);
@@ -374,12 +374,15 @@ module ControlUnit (
     assign irq_raise = raising ? (8'd1 << imm5[2:0]) : 8'd0;
 
     // ---------------- can this instruction finish this cycle? ----------------
+    // PUSH and PULL have their own signals, so the shift registers and FIFOs do not wait for the
+    // slower WAIT logic inside go.
+    wire pull_go = !(blk && tx_empty);                        // PULL: blocked on empty
+    wire push_go = !(blk && rx_full);                         // PUSH: blocked on full
     reg go;
     always @(*) begin
         case (opcode)
             WAIT:    go = wait_ok || wait_escape;
-            PSPL:    go = clr ? !(blk && tx_empty)            // PULL: blocked on empty
-                              : !(blk && rx_full);            // PUSH: blocked on full
+            PSPL:    go = clr ? pull_go : push_go;
             IRQ:     go = (clr || !stall) ? 1'b1
                                           : (irq_waiting && !irq_flags[imm5[2:0]]); // IRQ wait
             default: go = 1'b1;
@@ -398,8 +401,8 @@ module ControlUnit (
 
     // ---------------- FIFO handshakes ----------------
     // The FIFO pops / captures on the same clock edge the OSR loads / ISR clears.
-    assign tx_pop  = executing && go && (opcode == PSPL) &&  clr && !tx_empty;
-    assign rx_push = executing && go && (opcode == PSPL) && !clr && !rx_full;
+    assign tx_pop  = executing && (opcode == PSPL) &&  clr && !tx_empty;
+    assign rx_push = executing && (opcode == PSPL) && !clr && !rx_full;
     assign rx_data = isr;
 
     // ---------------- write n bits to pins starting at base ----------------
@@ -424,7 +427,7 @@ module ControlUnit (
         irq_flags <= (irq_flags & ~irq_clr_ext) | irq_set_ext;   // host clears / sets flags
 
         if (!rst_n || !run) begin
-            pc          <= 5'd0;
+            pc          <= stop_pc;
             x           <= 32'd0;
             y           <= 32'd0;
             isr         <= 32'd0;
@@ -504,12 +507,12 @@ module ControlUnit (
                 end
 
                 PSPL: begin
-                    if (go && !clr) begin                 // PUSH
+                    if (push_go && !clr) begin                 // PUSH
                         isr        <= 32'd0;
                         isr_cnt    <= 6'd0;
                         isr_thresh <= n;
                     end
-                    if (go && clr) begin                  // PULL
+                    if (pull_go && clr) begin                  // PULL
                         osr        <= tx_empty ? x : tx_data;  // non-blocking + empty -> copy X
                         osr_cnt    <= 6'd0;
                         osr_thresh <= n;

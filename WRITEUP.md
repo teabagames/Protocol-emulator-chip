@@ -69,8 +69,8 @@ every waiting core in the same clock.
 |---|---|
 | Process and size | IHP CMOS5L, 8x4 tiles |
 | Cores | TODO(GDS): 4 planned |
-| Cells after synthesis, four cores | 31,755 (estimate from a local copy of the flow) |
-| Cell area after synthesis, four cores | 0.488 mm² of 1.208 mm² (same estimate) |
+| Cells after synthesis, four cores | 30,253 (estimate from a local copy of the flow) |
+| Cell area after synthesis, four cores | 0.455 mm² of 1.208 mm² (same estimate) |
 | Final utilization | TODO(GDS) |
 | Final worst setup / hold slack at 60 MHz | TODO(GDS) |
 | GDS, precheck, gate-level test | TODO(GDS): link to the green runs |
@@ -81,7 +81,7 @@ placer counted 92%. Two changes fixed the size without removing a feature:
 
 1. **Synthesis setting.** The flow's default strategy, `DELAY 4`, aims for speed and added tens of thousands of buffers. This design does
    not need the speed. `AREA 0` brought the estimate down to 0.63 mm².
-2. **Latches instead of flip-flops** for the 3,584 bits that only the host writes. That brought it to 0.49 mm². The write timing that
+2. **Latches instead of flip-flops** for the 3,584 bits that only the host writes. That brought it to 0.49 mm², and the shorter shifters described below to 0.455 mm². The write timing that
    makes this safe is described in `docs/ARCHITECTURE.md`.
 
 ### Closing timing
@@ -95,6 +95,16 @@ the typical corner it met 60 MHz with 1.3 ns to spare. The slowest path showed s
 
 The fix is in `src/config.json`: a heavier wire load for the slow corner only, a 0.75 ns edge limit, timing-driven placement and 2 ns of extra
 setup margin. The fast corner keeps the light value, because that is the safe side for hold.
+
+That cut the miss from 7.9 ns to 1.1 ns, and the typical corner now had 5.4 ns to spare. All 164 failing paths started at one core's run bit,
+so the rest was fixed in the Verilog:
+
+- **Instruction fetch.** The program memory address was chosen between `pc` and the host's address, using the run bit, on every fetch. Now
+  `pc` is the only address, and it follows the host while the core is stopped.
+- **`IN` shifter.** It used two barrel shifters in a row. Since 32 - n is just -n in 5 bits, one is enough.
+- **`PUSH` and `PULL`** no longer wait for the `WAIT` logic.
+
+Yosys proved that the last two changes leave the CPU's behavior the same for every state and input.
 
 Before the official run I did a trial layout of a one-core version with OpenROAD. After global routing it met 60 MHz with 3.9 ns
 of setup slack. I stopped it before detailed routing finished, so this is an estimate and not a sign-off result.
@@ -130,11 +140,11 @@ checks that nothing is lost.
 | Flags survived a stop | The next program could start with an old flag | Clear them on stop |
 | Edge waits miss an edge during the previous instruction | Sweep of edge timing against the program | Kept, documented, and examples use level waits where it matters |
 | The first layout did not fit | Placement failed at 92% full | Area-first synthesis, latches for host-written storage |
-| Setup missed by 7.9 ns at the slow corner | Timing report of the second layout | Realistic wire load and edge limit in the flow settings |
+| Setup missed by 7.9 ns, then 1.1 ns, at the slow corner | Timing reports of the second and third layouts | Realistic wire load and edge limit in the flow settings, then shorter paths in the CPU |
 | Ethernet test failed after 8 words | The test host polled too slowly and the FIFO ran dry | Stream using the TX_FULL pin |
 
 ### What was not verified
-- No formal proofs, no coverage measurements and no random instruction testing against a CPU model.
+- No formal proof that the CPU meets its specification (only that the timing changes kept its behavior), no coverage measurements and no random instruction testing against a CPU model.
 - No timing-annotated gate simulation.
 - Nothing has run on an FPGA or against real devices.
 

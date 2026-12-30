@@ -38,22 +38,23 @@ endmodule
 
 // ============================================================================
 // prog_mem: 32 instructions x 16 bits.
-// One read port: the CPU uses it while run = 1, the host while run = 0.
+// One read port, always addressed by the CPU's pc. While the core is stopped, pc follows the host's
+// address, so the host reads back through the same port. (Choosing between pc and the host address
+// here instead would put that choice on every instruction fetch.)
 // ============================================================================
 module prog_mem (
     input  wire        clk, rst_n,
     input  wire        run,
     input  wire        we,       // ignored while run = 1
-    input  wire [4:0]  addr,     // host address (write and read-back)
+    input  wire [4:0]  addr,     // host write address
     input  wire [15:0] wdata,
     input  wire [4:0]  pc,
-    output wire [15:0] inst      // instruction at pc when running, at addr when stopped
+    output wire [15:0] inst      // instruction at pc
 );
     wire [511:0] mem;
     latch_rows #(.ROWS(32), .AW(5), .W(16)) rows (.clk(clk), .rst_n(rst_n), .we(we && !run),
         .addr(addr), .wdata(wdata), .q(mem));
-    wire [4:0] ra = run ? pc : addr;
-    assign inst = mem[{ra, 4'd0} +: 16];
+    assign inst = mem[{pc, 4'd0} +: 16];
 endmodule
 
 // ============================================================================
@@ -188,6 +189,7 @@ module core (
     // program and config
     input  wire        prog_we, cfg_we,
     input  wire [4:0]  host_addr,
+    input  wire [4:0]  host_addr_next, // value host_addr will have after this clock
     input  wire [15:0] host_wdata,
     output wire [15:0] prog_rdata,     // valid while run = 0
     output wire [15:0] cfg_rdata,
@@ -223,6 +225,12 @@ module core (
 
     assign prog_rdata = inst;
 
+    // The CPU starts and stops one clock after run. While stopped, pc tracks host_addr for read-back;
+    // in the first clock of run it returns to 0, so the CPU starts at address 0.
+    reg cpu_run;
+    always @(posedge clk) cpu_run <= rst_n && run;
+    wire [4:0] stop_pc = run ? 5'd0 : host_addr_next;
+
     prog_mem pm (.clk(clk), .rst_n(rst_n), .run(run), .we(prog_we), .addr(host_addr), .wdata(host_wdata),
                  .pc(pc), .inst(inst));
 
@@ -243,7 +251,7 @@ module core (
     fifo rx (.clk(clk), .rst_n(rst_n), .flush(fifo_flush), .push(rx_push), .wdata(rx_data),
              .pop(rx_pop), .rdata(rx_rdata), .empty(), .full(rx_full), .count(rx_count));
 
-    fullcpu cpu (.clk(clk), .rst_n(rst_n), .run(run), .inst(inst), .pc(pc),
+    fullcpu cpu (.clk(clk), .rst_n(rst_n), .run(cpu_run), .stop_pc(stop_pc), .inst(inst), .pc(pc),
         .delay_table(delay_table), .isr_thresh_cfg(isr_th), .osr_thresh_cfg(osr_th),
         .isr_shift_right(isr_sr), .osr_shift_right(osr_sr), .side_en(side_en),
         .side_pindir(side_pindir), .side_pin(side_pin), .out_base(out_base), .set_base(set_base),
