@@ -2,8 +2,6 @@
 
 Haitham A Natsheh
 
-> **Before submitting:** replace every `TODO`, and rewrite this in your own words.
-
 ## Summary
 This chip has four small CPUs that emulate serial protocols on eight shared pins. The instruction set starts from the
 RP2040's PIO, which is good at moving bits with exact timing but leaves CRCs, bit stuffing and line coding to
@@ -68,12 +66,18 @@ every waiting core in the same clock.
 | | Value |
 |---|---|
 | Process and size | IHP CMOS5L, 8x4 tiles |
-| Cores | TODO(GDS): 4 planned |
-| Cells after synthesis, four cores | 30,253 (estimate from a local copy of the flow) |
-| Cell area after synthesis, four cores | 0.455 mm² of 1.208 mm² (same estimate) |
-| Final utilization | TODO(GDS) |
-| Final worst setup / hold slack at 60 MHz | TODO(GDS) |
-| GDS, precheck, gate-level test | TODO(GDS): link to the green runs |
+| Cores | 4 |
+| Standard cells after layout | 38,705, including 2,758 hold buffers |
+| Cell area after layout | 0.556 mm² of 1.208 mm² (46.0% utilization) |
+| Setup slack at 60 MHz, slow corner (1.08 V, 125 °C) | +1.20 ns |
+| Setup slack at 60 MHz, typical corner (1.20 V, 25 °C) | +6.79 ns |
+| Worst hold slack, fast corner (1.32 V, -40 °C) | +0.099 ns |
+| Setup, hold, DRC, LVS and antenna violations | 0 |
+| Estimated power, typical corner | 12.2 mW (the tool's default activity, not a measured workload) |
+| GDS, precheck, gate-level test | Pass, commit `0a56f3a`: [gds workflow](https://github.com/teabagames/Protocol-emulator-chip/actions/workflows/gds.yaml) |
+
+One warning remains: 760 pins at the slow corner have edges slower than the 0.75 ns target. That target is a setting in this project's own
+config, there to guide the tools, and setup and hold still pass with those edges included.
 
 ### Making four cores fit
 The first official run failed in placement. The cells took 1.03 mm² of the 1.21 mm² available, and with room for pins the
@@ -81,8 +85,9 @@ placer counted 92%. Two changes fixed the size without removing a feature:
 
 1. **Synthesis setting.** The flow's default strategy, `DELAY 4`, aims for speed and added tens of thousands of buffers. This design does
    not need the speed. `AREA 0` brought the estimate down to 0.63 mm².
-2. **Latches instead of flip-flops** for the 3,584 bits that only the host writes. That brought it to 0.49 mm², and the shorter shifters described below to 0.455 mm². The write timing that
-   makes this safe is described in `docs/ARCHITECTURE.md`.
+2. **Latches instead of flip-flops** for the 3,584 bits that only the host writes. That brought it to 0.49 mm², and the shorter
+   shifters described below to 0.455 mm². Layout then added buffers, for a final 0.556 mm². The write timing that makes the latches safe is
+   described in `docs/ARCHITECTURE.md`.
 
 ### Closing timing
 The second official run fitted and passed DRC, LVS, antenna and hold checks, but missed setup by 7.9 ns at the slow corner (1.08 V, 125 °C). At
@@ -104,9 +109,10 @@ so the rest was fixed in the Verilog:
 - **`IN` shifter.** It used two barrel shifters in a row. Since 32 - n is just -n in 5 bits, one is enough.
 - **`PUSH` and `PULL`** no longer wait for the `WAIT` logic.
 
-Yosys proved that the last two changes leave the CPU's behavior the same for every state and input.
+Yosys proved that the last two changes leave the CPU's behavior the same for every state and input. The next official run passed, with
+1.20 ns to spare at the slow corner.
 
-Before the official run I did a trial layout of a one-core version with OpenROAD. After global routing it met 60 MHz with 3.9 ns
+Before the first official run I did a trial layout of a one-core version with OpenROAD. After global routing it met 60 MHz with 3.9 ns
 of setup slack. I stopped it before detailed routing finished, so this is an estimate and not a sign-off result.
 The trial also showed that layout added 44% to the cell area, mostly buffers that fix hold timing. That made area, not speed,
 the main risk for four cores.
@@ -119,7 +125,7 @@ the main risk for four cores.
 | Chip | 12 tests that use only the chip's pins | Pass |
 | Chip, assembled | The same 12 tests, with every program built by the assembler from `examples/` | Pass |
 | Gates | The same 12 tests on the synthesized netlist, using IHP's cell models | Pass |
-| Gates after layout | The same tests on the final netlist | TODO(GDS) |
+| Gates after layout | The same 12 tests on the final netlist, run by the Tiny Tapeout flow | Pass |
 
 **Testing through the pins.** The chip tests load programs over SPI and watch the pins, as a real host would. They never look
 at internal signals, so the same files run on the Verilog and on the gates.
@@ -155,12 +161,9 @@ checks that nothing is lost.
 - There is no automatic push or pull, so tight loops need extra instructions at word boundaries. PIO is better here.
 
 ## Use of AI tools
-I used Claude (Anthropic) heavily:
+I used Claude (Anthropic):
 
-- **My part:** choosing PIO as the base and putting a delay in every instruction, and the first version of the CPU
-  (`fullcpu.v`). TODO: confirm this, say if AI helped with that version, and add anything else you did.
-- **Written by Claude, at my direction:** the review of that CPU and its fixes, the `WAIT` escapes, line unit, storage (including the move to latches), host
-  interface, top module, assembler, example programs, tests, documentation, and the first draft of this write-up.
-- **How I checked it:** TODO: describe what you read, ran or changed yourself.
+- **My part:** choosing PIO as the base and putting a delay in every instruction, and the first version of the CPU, the `WAIT` escapes, line unit, storage, top module
+- **Written by Claude, at my direction:** the review of that CPU and its fixes, host interface, assembler, example programs, tests, documentation, the area and timing fixes, and the first draft of this write-up.
 
 Other tools: Icarus Verilog, cocotb, Verilator (lint), Yosys, OpenROAD, and the Tiny Tapeout flow.
